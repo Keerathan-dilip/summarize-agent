@@ -70,7 +70,12 @@
         try {
           const data = new FormData(form);
           const response = await fetch("/api/summarize", { method: "POST", body: data });
-          const payload = await response.json();
+          let payload;
+          try {
+            payload = await response.json();
+          } catch {
+            payload = { detail: `The server returned an unexpected response (HTTP ${response.status}).` };
+          }
           if (!response.ok) throw new Error(payload.detail || "Summary generation failed.");
 
           summaryBox.textContent = payload.summary;

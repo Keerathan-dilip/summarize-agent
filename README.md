@@ -4,7 +4,7 @@ A web app that accepts PDF, legacy DOC, DOCX, and XLSX files, extracts their tex
 
 ## Run locally
 
-Requires Python 3.12 and LibreOffice Writer for legacy `.doc` files.
+Requires Python 3.12, LibreOffice Writer for legacy `.doc` files, and Tesseract with English language data for scanned PDFs.
 
 ```sh
 python -m venv .venv
@@ -25,7 +25,7 @@ docker run --rm -p 8000:8000 \
   document-summary-agent
 ```
 
-The API key must be configured as a secret/environment variable in the hosting platform; do not commit it. The app does not persist uploaded files. Extracted document text is sent to OpenAI to generate the summary and is subject to the provider's data-handling terms. Uploads are limited to 20 MB, Office archives to 100 MB expanded, and extracted text to 120,000 characters. Scanned PDFs without an embedded text layer are not OCR-processed.
+The API key must be configured as a secret/environment variable in the hosting platform; do not commit it. The app does not persist uploaded files. Extracted document text is sent to OpenAI to generate the summary and is subject to the provider's data-handling terms. Uploads are limited to 20 MB, Office archives to 100 MB expanded, extracted text to 120,000 characters, and scanned PDF OCR to 30 pages per upload.
 
 ## Deploy to Render
 

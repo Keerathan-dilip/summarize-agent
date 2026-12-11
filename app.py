@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_TEXT_CHARS = 120_000
+MAX_OCR_PAGES = 30
 MAX_ARCHIVE_BYTES = 100 * 1024 * 1024
 MAX_ARCHIVE_MEMBERS = 10_000
 ALLOWED_EXTENSIONS = {".pdf", ".doc", ".docx", ".xlsx"}
@@ -130,8 +131,33 @@ def extract_text(filename: str, data: bytes) -> str:
     if extension == ".pdf":
         try:
             with pymupdf.open(stream=data, filetype="pdf") as document:
-                text = "\n".join(page.get_text() for page in document)
+                if document.needs_pass:
+                    raise ValueError("This PDF is password-protected. Upload an unlocked PDF.")
+                pages = []
+                ocr_pages = 0
+                for page in document:
+                    page_text = page.get_text().strip()
+                    if len(page_text) < 20 and page.get_images():
+                        ocr_pages += 1
+                        if ocr_pages > MAX_OCR_PAGES:
+                            raise ValueError(
+                                f"Scanned PDF OCR is limited to {MAX_OCR_PAGES} pages per upload."
+                            )
+                        try:
+                            text_page = page.get_textpage_ocr(language="eng", dpi=150, full=True)
+                            page_text = page.get_text(textpage=text_page).strip()
+                        except RuntimeError as error:
+                            raise RuntimeError(
+                                "Could not read scanned PDF pages. OCR requires Tesseract "
+                                "with English language data; redeploy the latest app version."
+                            ) from error
+                    pages.append(page_text)
+                text = "\n".join(pages)
         except (pymupdf.FileDataError, RuntimeError) as error:
+            if isinstance(error, RuntimeError) and str(error).startswith(
+                "Could not read scanned PDF pages."
+            ):
+                raise
             raise ValueError("The PDF file could not be read.") from error
         return _check_text_size(text)
     if extension == ".docx":
@@ -194,5 +220,9 @@ async def summarize_upload(file: UploadFile = File(...)):
         raise HTTPException(status_code=503, detail=str(error)) from error
     except OpenAIError as error:
         raise HTTPException(status_code=502, detail="Summary generation failed. Please try again.") from error
+    except Exception as error:
+        raise HTTPException(
+            status_code=500, detail="The document could not be processed. Please try another file."
+        ) from error
 
     return SummaryResponse(filename=filename, summary=summary)
