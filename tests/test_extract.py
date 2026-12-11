@@ -4,9 +4,10 @@ import unittest
 
 import pymupdf
 from docx import Document
+from openai import AuthenticationError
 from openpyxl import Workbook
 
-from app import extract_text
+from app import _openai_error_detail, extract_text
 
 
 class ExtractTextTests(unittest.TestCase):
@@ -76,6 +77,13 @@ class ExtractTextTests(unittest.TestCase):
     def test_rejects_malformed_office_archive(self):
         with self.assertRaisesRegex(ValueError, "Office document could not be read"):
             extract_text("broken.docx", b"not a zip archive")
+
+    def test_explains_invalid_openai_api_key(self):
+        error = AuthenticationError.__new__(AuthenticationError)
+
+        message = _openai_error_detail(error)
+
+        self.assertIn("valid OpenAI API key", message)
 
 
 if __name__ == "__main__":

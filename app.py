@@ -1,4 +1,5 @@
 import io
+import logging
 import os
 import subprocess
 import tempfile
@@ -10,7 +11,16 @@ from docx import Document
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from docx.opc.exceptions import PackageNotFoundError
-from openai import OpenAI, OpenAIError
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    AuthenticationError,
+    BadRequestError,
+    OpenAI,
+    OpenAIError,
+    PermissionDeniedError,
+    RateLimitError,
+)
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel
@@ -23,6 +33,7 @@ MAX_ARCHIVE_MEMBERS = 10_000
 ALLOWED_EXTENSIONS = {".pdf", ".doc", ".docx", ".xlsx"}
 
 app = FastAPI(title="Document Summary Agent")
+logger = logging.getLogger(__name__)
 
 
 class SummaryResponse(BaseModel):
@@ -194,6 +205,28 @@ def summarize(text: str) -> str:
     return summary.strip()
 
 
+def _openai_error_detail(error: OpenAIError) -> str:
+    if isinstance(error, AuthenticationError):
+        return (
+            "OpenAI rejected OPENAI_API_KEY. Set a valid OpenAI API key in the hosting "
+            "service environment, then redeploy."
+        )
+    if isinstance(error, PermissionDeniedError):
+        return "The OpenAI API key cannot access the configured model. Check its project permissions and OPENAI_MODEL."
+    if isinstance(error, RateLimitError):
+        code = getattr(error, "code", None)
+        if code == "insufficient_quota":
+            return "The OpenAI API project has no available quota. Check its billing and usage limits."
+        return "The OpenAI API rate limit was reached. Wait briefly and try again."
+    if isinstance(error, BadRequestError):
+        return "OpenAI rejected the summary request. Check the configured model and the document size."
+    if isinstance(error, APITimeoutError):
+        return "The OpenAI request timed out. Please try again."
+    if isinstance(error, APIConnectionError):
+        return "The app could not connect to OpenAI. Check the service network and try again."
+    return "OpenAI could not generate the summary. Check the API key, model, and project usage."
+
+
 @app.get("/")
 def home():
     return FileResponse("static/index.html")
@@ -219,7 +252,13 @@ async def summarize_upload(file: UploadFile = File(...)):
     except RuntimeError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except OpenAIError as error:
-        raise HTTPException(status_code=502, detail="Summary generation failed. Please try again.") from error
+        logger.warning(
+            "OpenAI summary request failed (%s, HTTP %s, request ID %s)",
+            type(error).__name__,
+            getattr(error, "status_code", None),
+            getattr(error, "request_id", None),
+        )
+        raise HTTPException(status_code=502, detail=_openai_error_detail(error)) from error
     except Exception as error:
         raise HTTPException(
             status_code=500, detail="The document could not be processed. Please try another file."
