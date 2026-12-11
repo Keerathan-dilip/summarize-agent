@@ -27,6 +27,10 @@ docker run --rm -p 8000:8000 \
 
 The API key must be configured as a secret/environment variable in the hosting platform; do not commit it. The app does not persist uploaded files. Extracted document text is sent to OpenAI to generate the summary and is subject to the provider's data-handling terms. Uploads are limited to 20 MB, Office archives to 100 MB expanded, and extracted text to 120,000 characters. Scanned PDFs without an embedded text layer are not OCR-processed.
 
+## Deploy to Render
+
+The repository includes a Render Blueprint in `render.yaml`. In the Render Dashboard, create a new Blueprint from this repository, provide `OPENAI_API_KEY` when prompted, and deploy. Render builds the Docker image and hosts the web service. Keep the key in Render's environment settings, not in Git.
+
 ## API
 
 `POST /api/summarize` accepts a multipart `file` and returns JSON containing `filename` and `summary`. Supported extensions are `.pdf`, `.doc`, `.docx`, and `.xlsx`.
